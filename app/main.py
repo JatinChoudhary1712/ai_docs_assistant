@@ -1,13 +1,13 @@
 from fastapi import FastAPI, HTTPException, UploadFile, File
 from pydantic import BaseModel
+from pathlib import Path
+from uuid import uuid4
 
+from app.services.document_service import extract_text
 
 # -------------------------
 # Request Models
 # -------------------------
-
-class CreateDocument(BaseModel):
-    name: str
 
 
 class DocumentUpdate(BaseModel):
@@ -26,6 +26,9 @@ class DocumentPatch(BaseModel):
 
 app = FastAPI()
 
+
+STORAGE_DIR = Path("storage/documents")
+STORAGE_DIR.mkdir(parents=True, exist_ok=True)
 
 # -------------------------
 # In-memory Database
@@ -81,7 +84,6 @@ def get_document(document_id: str):
 # -------------------------
 
 
-
 # -------------------------
 # Upload pdf document
 # -------------------------
@@ -89,14 +91,33 @@ def get_document(document_id: str):
 @app.post("/documents/upload", status_code=201)
 async def create_document(file: UploadFile = File(...)):
 
-    print("Filename:", file.filename)
-    print("Content type:", file.content_type)
+    if file.content_type != "application/pdf":
+        raise HTTPException(
+            status_code=400,
+            detail="Only PDF files are allowed"
+        )
 
-    return {
+    document_id = f"doc_{uuid4().hex[:8]}"
+    file_path = STORAGE_DIR / f"{document_id}.pdf"
+
+    with open(file_path, "wb") as buffer:
+        while chunk := await file.read(1024 * 1024):
+            buffer.write(chunk)
+
+    # Extract text from saved PDF
+    text = extract_text(str(file_path))
+
+    new_document = {
+        "id": document_id,
         "filename": file.filename,
-        "content_type": file.content_type
+        "content_type": file.content_type,
+        "path": str(file_path),
+        "text": text
     }
 
+    documents[document_id] = new_document
+
+    return new_document
 # -------------------------
 # PUT - Replace document
 # -------------------------
